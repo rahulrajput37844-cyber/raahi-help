@@ -1,0 +1,33 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn(){ return request.auth != null; }
+    function member(){ return signedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.membershipActive == true; }
+    match /users/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn() && request.auth.uid == uid
+        && (!('membershipActive' in request.resource.data) || request.resource.data.membershipActive == false);
+      allow update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName','phone','fcmToken']);
+      allow delete: if false;
+    }
+    match /helpRequests/{id} {
+      allow read: if signedIn();
+      allow create: if member()
+        && request.resource.data.requesterId == request.auth.uid
+        && request.resource.data.status == 'open'
+        && request.resource.data.location.lat is number
+        && request.resource.data.location.lng is number;
+      allow update: if signedIn() && (
+        (resource.data.requesterId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','completedAt']))
+        ||
+        (member() && resource.data.status == 'open'
+          && request.resource.data.status == 'accepted'
+          && request.resource.data.helperId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','helperId','helperName','acceptedAt']))
+      );
+      allow delete: if false;
+    }
+  }
+}
